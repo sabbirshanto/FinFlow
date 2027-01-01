@@ -622,6 +622,29 @@
       <div class="p-5 space-y-3">
         <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">Your item budgets and logged expenses are saved automatically in this browser. Export backups or restore anytime.</p>
 
+        <div class="p-3.5 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-900/60 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+              <i data-lucide="sheet" class="w-4 h-4"></i>
+              Google Sheets Auto-Sync
+            </span>
+            <label class="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+              <input id="autoSyncToggle" type="checkbox" class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
+              Auto-sync
+            </label>
+          </div>
+          <input id="sheetsUrlInput" type="url" placeholder="Paste Apps Script Web App URL (https://script.google.com/...)" class="w-full h-9 px-3 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          <div class="grid grid-cols-2 gap-2">
+            <button id="pushSheetsBtn" type="button" class="h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1 transition">
+              <i data-lucide="cloud-upload" class="w-3.5 h-3.5"></i> Push to Sheet
+            </button>
+            <button id="pullSheetsBtn" type="button" class="h-8 rounded-lg bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1 transition">
+              <i data-lucide="cloud-download" class="w-3.5 h-3.5"></i> Pull from Sheet
+            </button>
+          </div>
+          <p id="sheetsSyncStatus" class="text-[11px] text-slate-500 dark:text-slate-400">Not connected yet</p>
+        </div>
+
         <button id="exportJsonBtn" type="button" class="w-full h-10 px-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium flex items-center justify-between transition">
           <span class="flex items-center gap-2"><i data-lucide="file-json" class="w-4 h-4 text-indigo-500"></i> Export Full Backup (JSON)</span>
           <i data-lucide="download" class="w-4 h-4 text-slate-400"></i>
@@ -746,6 +769,8 @@
       activeTab: 'budgets',
       darkMode: false,
       modalType: 'expense',
+      sheetsUrl: '',
+      autoSync: false,
     };
 
     let charts = { trend: null, donut: null, compare: null, savings: null };
@@ -762,6 +787,8 @@
         if (parsed && Array.isArray(parsed.transactions)) state.transactions = parsed.transactions;
         if (parsed && parsed.currency && CURRENCIES[parsed.currency]) state.currency = parsed.currency;
         if (parsed && typeof parsed.darkMode === 'boolean') state.darkMode = parsed.darkMode;
+        if (parsed && typeof parsed.sheetsUrl === 'string') state.sheetsUrl = parsed.sheetsUrl;
+        if (parsed && typeof parsed.autoSync === 'boolean') state.autoSync = parsed.autoSync;
       } catch (e) {}
     }
 
@@ -772,8 +799,100 @@
           transactions: state.transactions,
           currency: state.currency,
           darkMode: state.darkMode,
+          sheetsUrl: state.sheetsUrl,
+          autoSync: state.autoSync,
         }));
       } catch (e) {}
+      scheduleAutoSync();
+    }
+
+    let syncTimer = null;
+    function setSyncStatus(text, tone = 'muted') {
+      const el = document.getElementById('sheetsSyncStatus');
+      if (!el) return;
+      el.textContent = text;
+      const cls = tone === 'ok'
+        ? 'text-emerald-600 dark:text-emerald-400'
+        : tone === 'err'
+          ? 'text-rose-600 dark:text-rose-400'
+          : tone === 'busy'
+            ? 'text-indigo-600 dark:text-indigo-400'
+            : 'text-slate-500 dark:text-slate-400';
+      el.className = `text-[11px] font-medium ${cls}`;
+    }
+
+    function scheduleAutoSync() {
+      if (!state.autoSync || !state.sheetsUrl) return;
+      if (syncTimer) clearTimeout(syncTimer);
+      setSyncStatus('Syncing…', 'busy');
+      syncTimer = setTimeout(() => { pushToSheets(true); }, 900);
+    }
+
+    async function pushToSheets(silent = false) {
+      const url = (state.sheetsUrl || '').trim();
+      if (!url) {
+        if (!silent) showToast('Paste your Google Apps Script URL first');
+        return;
+      }
+      setSyncStatus('Pushing to Google Sheet…', 'busy');
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'sync_all',
+            currency: state.currency,
+            budgetItems: state.budgetItems,
+            transactions: state.transactions,
+            updatedAt: new Date().toISOString(),
+          }),
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (data && data.ok === false) throw new Error(data.error || 'Sync failed');
+        const t = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        setSyncStatus(`Synced at ${t}`, 'ok');
+        if (!silent) showToast('Synced to Google Sheet');
+      } catch (err) {
+        setSyncStatus('Sync failed — check Web App URL', 'err');
+        if (!silent) showToast('Could not sync to Google Sheet');
+      }
+    }
+
+    async function pullFromSheets() {
+      const url = (state.sheetsUrl || '').trim();
+      if (!url) {
+        showToast('Paste your Google Apps Script URL first');
+        return;
+      }
+      setSyncStatus('Loading from Google Sheet…', 'busy');
+      try {
+        const res = await fetch(`${url}${url.includes('?') ? '&' : '?'}action=pull`, { method: 'GET' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (!data || data.ok === false) throw new Error((data && data.error) || 'Pull failed');
+        if (Array.isArray(data.budgetItems)) state.budgetItems = data.budgetItems;
+        if (Array.isArray(data.transactions)) state.transactions = data.transactions;
+        if (data.currency && CURRENCIES[data.currency]) state.currency = data.currency;
+        // Persist locally without immediately triggering a redundant push
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            budgetItems: state.budgetItems,
+            transactions: state.transactions,
+            currency: state.currency,
+            darkMode: state.darkMode,
+            sheetsUrl: state.sheetsUrl,
+            autoSync: state.autoSync,
+          }));
+        } catch (e) {}
+        render();
+        const t = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        setSyncStatus(`Pulled at ${t}`, 'ok');
+        showToast('Loaded latest data from Google Sheet');
+      } catch (err) {
+        setSyncStatus('Pull failed — check Web App URL', 'err');
+        showToast('Could not load from Google Sheet');
+      }
     }
 
     // Helpers
@@ -1850,6 +1969,9 @@
     document.addEventListener('DOMContentLoaded', () => {
       loadState();
       render();
+      if (state.autoSync && state.sheetsUrl) {
+        setTimeout(() => pullFromSheets(), 400);
+      }
 
       const qaInput = document.getElementById('quickAddInput');
       const qaPreview = document.getElementById('quickAddPreview');
@@ -2110,7 +2232,51 @@
 
       // Data Tools Modal
       const dataModal = document.getElementById('dataModal');
-      document.getElementById('dataMenuBtn').addEventListener('click', () => dataModal.classList.remove('hidden'));
+      const sheetsUrlInput = document.getElementById('sheetsUrlInput');
+      const autoSyncToggle = document.getElementById('autoSyncToggle');
+      document.getElementById('dataMenuBtn').addEventListener('click', () => {
+        sheetsUrlInput.value = state.sheetsUrl || '';
+        autoSyncToggle.checked = !!state.autoSync;
+        setSyncStatus(state.sheetsUrl ? (state.autoSync ? 'Auto-sync enabled' : 'Connected (manual sync)') : 'Not connected yet', state.sheetsUrl ? 'ok' : 'muted');
+        dataModal.classList.remove('hidden');
+      });
+      sheetsUrlInput.addEventListener('change', () => {
+        state.sheetsUrl = sheetsUrlInput.value.trim();
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            budgetItems: state.budgetItems,
+            transactions: state.transactions,
+            currency: state.currency,
+            darkMode: state.darkMode,
+            sheetsUrl: state.sheetsUrl,
+            autoSync: state.autoSync,
+          }));
+        } catch (e) {}
+        setSyncStatus(state.sheetsUrl ? 'URL saved — tap Push to Sheet' : 'Not connected yet', state.sheetsUrl ? 'ok' : 'muted');
+      });
+      autoSyncToggle.addEventListener('change', () => {
+        state.autoSync = autoSyncToggle.checked;
+        state.sheetsUrl = sheetsUrlInput.value.trim();
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            budgetItems: state.budgetItems,
+            transactions: state.transactions,
+            currency: state.currency,
+            darkMode: state.darkMode,
+            sheetsUrl: state.sheetsUrl,
+            autoSync: state.autoSync,
+          }));
+        } catch (e) {}
+        setSyncStatus(state.autoSync ? 'Auto-sync enabled' : 'Auto-sync paused', state.autoSync ? 'ok' : 'muted');
+      });
+      document.getElementById('pushSheetsBtn').addEventListener('click', () => {
+        state.sheetsUrl = sheetsUrlInput.value.trim();
+        pushToSheets(false);
+      });
+      document.getElementById('pullSheetsBtn').addEventListener('click', () => {
+        state.sheetsUrl = sheetsUrlInput.value.trim();
+        pullFromSheets();
+      });
       document.getElementById('closeDataModalBtn').addEventListener('click', () => dataModal.classList.add('hidden'));
 
       document.getElementById('exportJsonBtn').addEventListener('click', () => {
