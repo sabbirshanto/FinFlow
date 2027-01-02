@@ -131,7 +131,7 @@
                 <h2 class="text-base font-bold">Monthly Item Budgets & Savings</h2>
                 <span id="budgetStatusPill" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">Ready to track</span>
               </div>
-              <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">All items from your monthly budget sheet are loaded below. Log actual purchases to see where you save money or overspend.</p>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Tap any category to expand its items, adjust budgets or quantities, and inspect logged purchases.</p>
             </div>
 
             <div class="grid grid-cols-3 gap-4 sm:gap-7 shrink-0">
@@ -214,33 +214,11 @@
           </div>
         </div>
 
-        <!-- Item-Level Budget vs Actual Table -->
-        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
-          <div class="overflow-x-auto">
-            <table class="w-full text-sm text-left">
-              <thead class="bg-slate-50 dark:bg-slate-800/60 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th class="px-5 py-3">Item & Category</th>
-                  <th class="px-4 py-3 text-center">Quantity</th>
-                  <th class="px-4 py-3 text-right">Monthly Budget</th>
-                  <th class="px-4 py-3 text-right">Actual Spent</th>
-                  <th class="px-4 py-3 text-right">Savings / Status</th>
-                  <th class="px-5 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody id="budgetItemsTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/80"></tbody>
-            </table>
-          </div>
-          <div id="budgetItemsEmpty" class="hidden py-12 text-center text-slate-400 dark:text-slate-500">
-            <i data-lucide="list-checks" class="w-9 h-9 mx-auto mb-2 opacity-50"></i>
-            <p class="text-sm font-medium">No budget items match your filter</p>
-          </div>
-        </div>
-
-        <!-- Category Totals Summary Cards -->
-        <div>
-          <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-3 px-0.5">Category Summary</h3>
-          <div id="budgetsCategoryGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+        <!-- Collapsible Category Accordion -->
+        <div id="budgetItemsTableBody" class="space-y-3"></div>
+        <div id="budgetItemsEmpty" class="hidden bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 py-12 text-center text-slate-400 dark:text-slate-500">
+          <i data-lucide="list-checks" class="w-9 h-9 mx-auto mb-2 opacity-50"></i>
+          <p class="text-sm font-medium">No categories or budget items match your filter</p>
         </div>
       </section>
 
@@ -292,6 +270,9 @@
             <p id="kpiBudgetSub" class="text-xs text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">৳0 of ৳0 budget</p>
           </div>
         </div>
+
+        <!-- At-a-Glance Highlights Strip -->
+        <div id="overviewInsightsStrip" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
 
         <!-- Charts Row -->
         <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
@@ -386,26 +367,11 @@
           </div>
         </div>
 
-        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
-          <div class="overflow-x-auto">
-            <table class="w-full text-sm text-left">
-              <thead class="bg-slate-50 dark:bg-slate-800/60 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th class="px-5 py-3">Date</th>
-                  <th class="px-5 py-3">Description</th>
-                  <th class="px-5 py-3">Category</th>
-                  <th class="px-5 py-3 text-right">Amount</th>
-                  <th class="px-5 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody id="transactionsTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/80"></tbody>
-            </table>
-          </div>
-          <div id="txEmptyState" class="hidden py-14 text-center text-slate-400 dark:text-slate-500">
-            <i data-lucide="receipt" class="w-10 h-10 mx-auto mb-2 opacity-50"></i>
-            <p class="text-sm font-medium">No expenses or income logged yet for this month</p>
-            <p class="text-xs mt-1">Go to <strong>Item Budgets</strong> and click <strong>Log</strong> on any item, or click <strong>+ Log Expense / Income</strong>.</p>
-          </div>
+        <div id="transactionsTableBody" class="space-y-4"></div>
+        <div id="txEmptyState" class="hidden bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 py-14 text-center text-slate-400 dark:text-slate-500">
+          <i data-lucide="receipt" class="w-10 h-10 mx-auto mb-2 opacity-50"></i>
+          <p class="text-sm font-medium">No expenses or income logged yet for this month</p>
+          <p class="text-xs mt-1">Use <strong>Quick Add</strong> on <strong>Item Budgets</strong> or tap <strong>+ Log Expense / Income</strong>.</p>
         </div>
       </section>
 
@@ -802,6 +768,7 @@
 
     let charts = { trend: null, donut: null, compare: null, savings: null };
     let expandedBudgetItems = new Set();
+    let expandedCategories = new Set();
     let confirmCallback = null;
     let toastTimer = null;
 
@@ -1126,7 +1093,6 @@
       const remaining = totalBudget - totalSpent;
       const pct = totalBudget > 0 ? Math.round((totalSpent / totalBudget) * 100) : 0;
 
-      // Per-item calculations
       let savedOnBought = 0;
       let overspentTotal = 0;
       let boughtCount = 0;
@@ -1182,10 +1148,10 @@
       document.getElementById('budgetOverItemsSum').textContent = formatMoney(overspentTotal);
       document.getElementById('budgetBoughtCount').textContent = `${boughtCount} / ${state.budgetItems.length}`;
 
-      // Filter items table
       const q = (document.getElementById('budgetSearch').value || '').trim().toLowerCase();
       const catF = document.getElementById('budgetCategoryFilter').value;
       const statusF = document.getElementById('budgetStatusFilter').value;
+      const sym = CURRENCIES[state.currency].symbol;
 
       const filtered = enriched.filter(item => {
         if (catF !== 'all' && item.category !== catF) return false;
@@ -1194,64 +1160,90 @@
         return true;
       });
 
-      const tbody = document.getElementById('budgetItemsTableBody');
-      const emptyEl = document.getElementById('budgetItemsEmpty');
-      const sym = CURRENCIES[state.currency].symbol;
+      // Group filtered items by category
+      const groups = new Map();
+      // Preserve order of state.categories first
+      state.categories.forEach(c => {
+        if (catF === 'all' || c.name === catF) groups.set(c.name, []);
+      });
+      filtered.forEach(item => {
+        if (!groups.has(item.category)) groups.set(item.category, []);
+        groups.get(item.category).push(item);
+      });
 
-      if (filtered.length === 0) {
-        tbody.innerHTML = '';
+      // Only show categories that have matching items
+      const visibleGroups = [...groups.entries()].filter(([, items]) => items.length > 0);
+      const container = document.getElementById('budgetItemsTableBody');
+      const emptyEl = document.getElementById('budgetItemsEmpty');
+
+      if (visibleGroups.length === 0) {
+        container.innerHTML = '';
         emptyEl.classList.remove('hidden');
-      } else {
-        emptyEl.classList.add('hidden');
-        tbody.innerHTML = filtered.map(item => {
-          const meta = getCategoryMeta(item.category, 'expense');
+        return;
+      }
+      emptyEl.classList.add('hidden');
+
+      const autoExpandForSearch = q.length > 0 || statusF !== 'all';
+
+      container.innerHTML = visibleGroups.map(([catName, items]) => {
+        const meta = getCategoryMeta(catName, 'expense');
+        const catBudget = items.reduce((s, i) => s + Number(i.monthlyBudget || 0), 0);
+        const catSpent = items.reduce((s, i) => s + Number(i.spent || 0), 0);
+        const catDiff = catBudget - catSpent;
+        const catPct = catBudget > 0 ? Math.round((catSpent / catBudget) * 100) : (catSpent > 0 ? 100 : 0);
+        const isCatOpen = autoExpandForSearch || expandedCategories.has(catName);
+        const barColor = catPct > 100 ? 'bg-rose-500' : catPct >= 80 ? 'bg-amber-500' : (catSpent > 0 ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700');
+
+        let statusBadge = '';
+        if (catSpent === 0 && catBudget === 0) {
+          statusBadge = `<span class="text-xs font-medium text-slate-400">No budget set</span>`;
+        } else if (catDiff < 0) {
+          statusBadge = `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 tabular-nums">Over ${formatMoney(Math.abs(catDiff))}</span>`;
+        } else if (catSpent > 0 && catDiff > 0) {
+          statusBadge = `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 tabular-nums">${formatMoney(catDiff)} left</span>`;
+        } else if (catSpent > 0 && catDiff === 0) {
+          statusBadge = `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">Exact</span>`;
+        } else {
+          statusBadge = `<span class="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">${formatMoney(catBudget)} left</span>`;
+        }
+
+        const innerRowsHtml = items.map(item => {
           const subTxs = getTransactionsForBudgetItem(item.id, item.name, state.activeMonth);
           const isExpanded = subTxs.length > 0 && expandedBudgetItems.has(item.id);
           let badgeHtml = '';
           if (item.status === 'saving') {
-            badgeHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 tabular-nums">Saved ${formatMoney(item.diff)}</span>`;
+            badgeHtml = `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 tabular-nums">Saved ${formatMoney(item.diff)}</span>`;
           } else if (item.status === 'over') {
-            badgeHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 tabular-nums">Over ${formatMoney(Math.abs(item.diff))}</span>`;
+            badgeHtml = `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 tabular-nums">Over ${formatMoney(Math.abs(item.diff))}</span>`;
           } else if (item.status === 'exact') {
-            badgeHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 tabular-nums">Exact</span>`;
+            badgeHtml = `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">Exact</span>`;
           } else {
-            badgeHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100/80 text-slate-500 dark:bg-slate-800/70 dark:text-slate-400 tabular-nums">Not bought yet</span>`;
+            badgeHtml = `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100/80 text-slate-500 dark:bg-slate-800/70 dark:text-slate-400">Not bought</span>`;
           }
 
           return `
             <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
-              <td class="px-5 py-3.5">
-                <div class="flex items-start gap-2.5">
-                  <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5" style="background-color: ${meta.color}1A; color: ${meta.color}">
-                    <i data-lucide="${meta.icon}" class="w-4 h-4"></i>
-                  </div>
-                  <div class="min-w-0">
-                    <div class="flex items-center gap-2 flex-wrap">
-                      <p class="font-semibold text-slate-900 dark:text-slate-100">${escapeHtml(item.name)}</p>
-                      ${subTxs.length > 0 ? `<button type="button" data-toggle-expand="${escapeHtml(item.id)}" class="inline-flex items-center gap-0.5 text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60 transition">${isExpanded ? '▾' : '▸'} ${subTxs.length} ${subTxs.length === 1 ? 'item' : 'items'}</button>` : ''}
-                    </div>
-                    <p class="text-[11px] text-slate-500 dark:text-slate-400">${escapeHtml(item.category)}${item.notes ? ` · ${escapeHtml(item.notes)}` : ''}</p>
-                  </div>
+              <td class="px-4 sm:px-5 py-3">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-medium text-slate-900 dark:text-slate-100 text-sm">${escapeHtml(item.name)}</span>
+                  ${subTxs.length > 0 ? `<button type="button" data-toggle-expand="${escapeHtml(item.id)}" class="inline-flex items-center gap-0.5 text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 transition">${isExpanded ? '▾' : '▸'} ${subTxs.length}</button>` : ''}
                 </div>
+                ${item.notes ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(item.notes)}</p>` : ''}
               </td>
-              <td class="px-4 py-3.5 text-center whitespace-nowrap">
+              <td class="px-3 py-3 text-center whitespace-nowrap">
                 <input type="text" maxlength="40" value="${escapeHtml(item.quantity || '')}" placeholder="—" data-inline-qty-id="${escapeHtml(item.id)}" aria-label="Quantity for ${escapeHtml(item.name)}" class="inline-qty-input w-20 h-8 px-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium text-center focus:outline-none focus:ring-2 focus:ring-indigo-500 placeholder:text-slate-400" />
               </td>
-              <td class="px-4 py-3.5 text-right whitespace-nowrap">
+              <td class="px-3 py-3 text-right whitespace-nowrap">
                 <div class="inline-flex items-center justify-end relative">
                   <span class="absolute left-2 text-xs text-slate-400 font-medium">${sym}</span>
                   <input type="number" min="0" step="10" value="${item.monthlyBudget}" data-inline-budget-id="${escapeHtml(item.id)}" aria-label="Monthly budget for ${escapeHtml(item.name)}" class="inline-budget-input w-24 h-8 pl-5 pr-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500" />
                 </div>
               </td>
-              <td class="px-4 py-3.5 text-right font-semibold tabular-nums whitespace-nowrap ${item.spent > item.monthlyBudget ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-slate-100'}">
-                ${formatMoney(item.spent)}
-              </td>
-              <td class="px-4 py-3.5 text-right whitespace-nowrap">
-                ${badgeHtml}
-              </td>
-              <td class="px-5 py-3.5 text-right whitespace-nowrap">
-                <button type="button" data-log-item-id="${escapeHtml(item.id)}" class="h-8 px-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-xs font-semibold inline-flex items-center gap-1 transition">
-                  <i data-lucide="plus" class="w-3.5 h-3.5"></i> Log
+              <td class="px-3 py-3 text-right font-semibold tabular-nums whitespace-nowrap text-xs sm:text-sm ${item.spent > item.monthlyBudget ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-slate-100'}">${formatMoney(item.spent)}</td>
+              <td class="px-3 py-3 text-right whitespace-nowrap">${badgeHtml}</td>
+              <td class="px-4 py-3 text-right whitespace-nowrap">
+                <button type="button" data-log-item-id="${escapeHtml(item.id)}" class="h-7 px-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-xs font-semibold inline-flex items-center gap-1 transition">
+                  <i data-lucide="plus" class="w-3 h-3"></i> Log
                 </button>
                 <button type="button" data-edit-bi-id="${escapeHtml(item.id)}" title="Edit item" class="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition ml-1">
                   <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
@@ -1263,8 +1255,8 @@
             </tr>
             ${isExpanded ? `
             <tr class="bg-slate-50/70 dark:bg-slate-800/35">
-              <td colspan="5" class="px-5 py-2.5 pl-14">
-                <div class="space-y-1.5 border-l-2 border-indigo-300 dark:border-indigo-700 pl-3.5">
+              <td colspan="6" class="px-4 sm:px-5 py-2.5 pl-8 sm:pl-12">
+                <div class="space-y-1 border-l-2 border-indigo-300 dark:border-indigo-700 pl-3">
                   ${subTxs.map(st => {
                     const qtyDisplay = st.quantity || (st.notes && st.notes.startsWith('Qty: ') ? st.notes.replace('Qty: ', '') : '');
                     const extraNote = st.notes && !st.notes.startsWith('Qty: ') ? st.notes : '';
@@ -1294,41 +1286,52 @@
             ` : ''}
           `;
         }).join('');
-      }
 
-      // Category summary cards
-      const catBudgetTotals = getCategoryBudgetTotals();
-      const catSpentTotals = {};
-      monthTx.forEach(t => { catSpentTotals[t.category] = (catSpentTotals[t.category] || 0) + Number(t.amount || 0); });
-
-      const activeCats = EXPENSE_CATEGORIES.filter(c => (catBudgetTotals[c.name] || 0) > 0 || (catSpentTotals[c.name] || 0) > 0);
-      const grid = document.getElementById('budgetsCategoryGrid');
-      grid.innerHTML = activeCats.map(c => {
-        const limit = catBudgetTotals[c.name] || 0;
-        const spent = catSpentTotals[c.name] || 0;
-        const diff = limit - spent;
-        const cPct = limit > 0 ? Math.round((spent / limit) * 100) : (spent > 0 ? 100 : 0);
-        const barColor = cPct > 100 ? 'bg-rose-500' : cPct >= 80 ? 'bg-amber-500' : 'bg-emerald-500';
         return `
-          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
-            <div class="flex items-center justify-between gap-2 mb-2.5">
-              <div class="flex items-center gap-2 min-w-0">
-                <span class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0" style="background-color: ${c.color}1A; color: ${c.color}">
-                  <i data-lucide="${c.icon}" class="w-3.5 h-3.5"></i>
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+            <button type="button" data-toggle-cat="${escapeHtml(catName)}" class="w-full px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition">
+              <div class="flex items-center gap-3 min-w-0">
+                <span class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style="background-color: ${meta.color}1A; color: ${meta.color}">
+                  <i data-lucide="${meta.icon}" class="w-4 h-4"></i>
                 </span>
-                <span class="text-sm font-semibold truncate">${escapeHtml(c.name)}</span>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <h3 class="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 truncate">${escapeHtml(catName)}</h3>
+                    <span class="text-[11px] font-medium text-slate-400 whitespace-nowrap">${items.length} ${items.length === 1 ? 'item' : 'items'}</span>
+                  </div>
+                  <div class="w-40 sm:w-52 h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mt-1.5">
+                    <div class="h-full rounded-full ${barColor} transition-all duration-300" style="width: ${Math.min(catPct, 100)}%"></div>
+                  </div>
+                </div>
               </div>
-              <span class="text-xs font-semibold tabular-nums ${diff < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}">
-                ${diff < 0 ? `${formatMoney(Math.abs(diff))} over` : `${formatMoney(diff)} left`}
-              </span>
+
+              <div class="flex items-center justify-between sm:justify-end gap-4 sm:gap-5 shrink-0 pl-12 sm:pl-0">
+                <div class="text-left sm:text-right">
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400">Spent / Budget</p>
+                  <p class="text-sm font-bold tabular-nums">${formatMoney(catSpent)} <span class="text-slate-400 font-medium">/ ${formatMoney(catBudget)}</span></p>
+                </div>
+                <div class="min-w-[84px] text-right">${statusBadge}</div>
+                <i data-lucide="${isCatOpen ? 'chevron-up' : 'chevron-down'}" class="w-4 h-4 text-slate-400 shrink-0"></i>
+              </div>
+            </button>
+
+            ${isCatOpen ? `
+            <div class="border-t border-slate-100 dark:border-slate-800 overflow-x-auto">
+              <table class="w-full text-sm text-left">
+                <thead class="bg-slate-50/70 dark:bg-slate-800/40 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <tr>
+                    <th class="px-4 sm:px-5 py-2.5">Item</th>
+                    <th class="px-3 py-2.5 text-center">Qty</th>
+                    <th class="px-3 py-2.5 text-right">Budget</th>
+                    <th class="px-3 py-2.5 text-right">Spent</th>
+                    <th class="px-3 py-2.5 text-right">Status</th>
+                    <th class="px-4 py-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 dark:divide-slate-800/70">${innerRowsHtml}</tbody>
+              </table>
             </div>
-            <div class="flex items-baseline justify-between text-xs text-slate-500 dark:text-slate-400 mb-1.5 tabular-nums">
-              <span><strong class="text-slate-900 dark:text-slate-100">${formatMoney(spent)}</strong> spent</span>
-              <span>of ${formatMoney(limit)} (${cPct}%)</span>
-            </div>
-            <div class="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-              <div class="h-full rounded-full ${barColor} transition-all duration-300" style="width: ${Math.min(cPct, 100)}%"></div>
-            </div>
+            ` : ''}
           </div>
         `;
       }).join('');
@@ -1434,6 +1437,41 @@
           </div>
         `;
       }).join('');
+
+      // Overview At-a-Glance Highlights Strip
+      const insightsStrip = document.getElementById('overviewInsightsStrip');
+      if (insightsStrip) {
+        const topSpendCat = Object.entries(spentByCat).sort((a, b) => b[1] - a[1])[0];
+        const bestSaveCat = EXPENSE_CATEGORIES
+          .map(c => ({ name: c.name, spent: spentByCat[c.name] || 0, limit: catBudgets[c.name] || 0 }))
+          .filter(c => c.spent > 0 && c.limit > c.spent)
+          .sort((a, b) => (b.limit - b.spent) - (a.limit - a.spent))[0];
+        const boughtItemsCount = state.budgetItems.filter(i => getSpentForBudgetItem(i.id, i.name, state.activeMonth) > 0).length;
+
+        insightsStrip.innerHTML = `
+          <div class="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-3 flex items-center gap-3 shadow-xs">
+            <span class="w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0"><i data-lucide="flame" class="w-4 h-4"></i></span>
+            <div class="min-w-0">
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Top Spending Category</p>
+              <p class="text-sm font-semibold truncate">${topSpendCat ? `${escapeHtml(topSpendCat[0])} · ${formatMoney(topSpendCat[1])}` : 'None logged yet'}</p>
+            </div>
+          </div>
+          <div class="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-3 flex items-center gap-3 shadow-xs">
+            <span class="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0"><i data-lucide="piggy-bank" class="w-4 h-4"></i></span>
+            <div class="min-w-0">
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Best Saving Category</p>
+              <p class="text-sm font-semibold truncate">${bestSaveCat ? `${escapeHtml(bestSaveCat.name)} · Saved ${formatMoney(bestSaveCat.limit - bestSaveCat.spent)}` : 'Log expenses to track'}</p>
+            </div>
+          </div>
+          <div class="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-3 flex items-center gap-3 shadow-xs">
+            <span class="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0"><i data-lucide="check-circle-2" class="w-4 h-4"></i></span>
+            <div class="min-w-0">
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Progress This Month</p>
+              <p class="text-sm font-semibold tabular-nums">${boughtItemsCount} of ${state.budgetItems.length} budget items bought</p>
+            </div>
+          </div>
+        `;
+      }
 
       renderTrendChart();
       renderDonutChart(catBudgets);
@@ -1563,44 +1601,89 @@
       document.getElementById('txFilteredExpense').textContent = formatMoney(exp);
       document.getElementById('txFilteredNet').textContent = formatMoney(inc - exp);
 
-      const tbody = document.getElementById('transactionsTableBody');
+      const container = document.getElementById('transactionsTableBody');
       const emptyState = document.getElementById('txEmptyState');
       if (list.length === 0) {
-        tbody.innerHTML = '';
+        container.innerHTML = '';
         emptyState.classList.remove('hidden');
         return;
       }
 
       emptyState.classList.add('hidden');
-      tbody.innerHTML = list.map(t => {
-        const meta = getCategoryMeta(t.category, t.type);
-        const isInc = t.type === 'income';
-        const linkedItem = t.budgetItemId ? state.budgetItems.find(i => i.id === t.budgetItemId) : null;
+
+      // Group entries by date
+      const groups = new Map();
+      list.forEach(t => {
+        const key = t.date || 'No date';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(t);
+      });
+
+      const formatDayHeading = (iso) => {
+        const parts = String(iso).split('-').map(Number);
+        if (parts.length !== 3) return iso;
+        const d = new Date(parts[0], parts[1] - 1, parts[2]);
+        const weekday = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+        return `${formatShortDate(iso)} · ${weekday}`;
+      };
+
+      container.innerHTML = [...groups.entries()].map(([dateKey, items]) => {
+        const dayExp = items.filter(t => t.type === 'expense').reduce((s, t) => s + Number(t.amount), 0);
+        const dayInc = items.filter(t => t.type === 'income').reduce((s, t) => s + Number(t.amount), 0);
+
+        const rowsHtml = items.map(t => {
+          const meta = getCategoryMeta(t.category, t.type);
+          const isInc = t.type === 'income';
+          const linkedItem = t.budgetItemId ? state.budgetItems.find(i => i.id === t.budgetItemId) : null;
+          const subtitle = [
+            linkedItem ? `Under ${escapeHtml(linkedItem.name)}` : '',
+            t.quantity ? escapeHtml(t.quantity.replace(/\s+/g, '')) : '',
+            t.notes ? escapeHtml(t.notes) : ''
+          ].filter(Boolean).join(' · ');
+
+          return `
+            <div class="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition">
+              <div class="flex items-center gap-3 min-w-0">
+                <span class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style="background-color: ${meta.color}1A; color: ${meta.color}">
+                  <i data-lucide="${meta.icon}" class="w-4 h-4"></i>
+                </span>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <p class="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">${escapeHtml(t.title)}</p>
+                    <span class="text-[11px] font-medium px-2 py-0.5 rounded-full" style="background-color: ${meta.color}1A; color: ${meta.color}">${escapeHtml(t.category)}</span>
+                  </div>
+                  ${subtitle ? `<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">${subtitle}</p>` : ''}
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="text-sm font-bold tabular-nums ${isInc ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-slate-100'}">${isInc ? '+' : '-'}${formatMoney(t.amount)}</span>
+                <button type="button" data-edit-id="${escapeHtml(t.id)}" title="Edit" class="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition">
+                  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                </button>
+                <button type="button" data-delete-id="${escapeHtml(t.id)}" title="Delete" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+
         return `
-          <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
-            <td class="px-5 py-3.5 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap tabular-nums">${escapeHtml(t.date)}</td>
-            <td class="px-5 py-3.5">
-              <p class="font-medium text-slate-900 dark:text-slate-100">${escapeHtml(t.title)}</p>
-              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${[linkedItem ? `Under ${escapeHtml(linkedItem.name)}` : '', t.quantity ? `Qty: ${escapeHtml(t.quantity)}` : '', t.notes ? escapeHtml(t.notes) : ''].filter(Boolean).join(' · ')}</p>
-            </td>
-            <td class="px-5 py-3.5 whitespace-nowrap">
-              <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full" style="background-color: ${meta.color}1A; color: ${meta.color}">
-                <i data-lucide="${meta.icon}" class="w-3 h-3"></i>
-                ${escapeHtml(t.category)}
-              </span>
-            </td>
-            <td class="px-5 py-3.5 text-right font-semibold tabular-nums whitespace-nowrap ${isInc ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-slate-100'}">
-              ${isInc ? '+' : '-'}${formatMoney(t.amount)}
-            </td>
-            <td class="px-5 py-3.5 text-right whitespace-nowrap">
-              <button type="button" data-edit-id="${escapeHtml(t.id)}" title="Edit" class="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition">
-                <i data-lucide="pencil" class="w-4 h-4"></i>
-              </button>
-              <button type="button" data-delete-id="${escapeHtml(t.id)}" title="Delete" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition ml-1">
-                <i data-lucide="trash-2" class="w-4 h-4"></i>
-              </button>
-            </td>
-          </tr>
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+            <div class="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+              <div class="flex items-center gap-2">
+                <i data-lucide="calendar" class="w-3.5 h-3.5 text-indigo-500"></i>
+                <span class="text-xs font-bold text-slate-800 dark:text-slate-100 tabular-nums">${escapeHtml(formatDayHeading(dateKey))}</span>
+                <span class="text-[11px] text-slate-400">(${items.length} ${items.length === 1 ? 'entry' : 'entries'})</span>
+              </div>
+              <div class="flex items-center gap-3 text-xs font-semibold tabular-nums">
+                ${dayInc > 0 ? `<span class="text-emerald-600 dark:text-emerald-400">+${formatMoney(dayInc)}</span>` : ''}
+                ${dayExp > 0 ? `<span class="text-rose-600 dark:text-rose-400">-${formatMoney(dayExp)}</span>` : ''}
+              </div>
+            </div>
+            <div class="divide-y divide-slate-100 dark:divide-slate-800/70">${rowsHtml}</div>
+          </div>
         `;
       }).join('');
     }
@@ -2127,6 +2210,7 @@
           notes: '',
           budgetItemId: parsed.budgetItemId,
         });
+        if (parsed.category) expandedCategories.add(parsed.category);
         if (parsed.budgetItemId) expandedBudgetItems.add(parsed.budgetItemId);
         state.activeMonth = parsed.date.slice(0, 7);
         saveState();
@@ -2206,6 +2290,7 @@
           showToast(budgetItemId ? 'Expense logged & savings updated' : 'Entry saved');
         }
 
+        if (category) expandedCategories.add(category);
         if (budgetItemId) expandedBudgetItems.add(budgetItemId);
         state.activeMonth = date.slice(0, 7);
         saveState();
@@ -2312,14 +2397,14 @@
       });
 
       document.getElementById('toggleAllExpandBtn').addEventListener('click', () => {
-        const withSubs = state.budgetItems.filter(i => getTransactionsForBudgetItem(i.id, i.name, state.activeMonth).length > 0);
-        if (withSubs.length === 0) {
-          showToast('No purchases logged yet to expand');
-          return;
+        const allCats = [...new Set(state.budgetItems.map(i => i.category))];
+        const allOpen = allCats.length > 0 && allCats.every(c => expandedCategories.has(c));
+        if (allOpen) {
+          expandedCategories.clear();
+          expandedBudgetItems.clear();
+        } else {
+          allCats.forEach(c => expandedCategories.add(c));
         }
-        const allOpen = withSubs.every(i => expandedBudgetItems.has(i.id));
-        if (allOpen) expandedBudgetItems.clear();
-        else withSubs.forEach(i => expandedBudgetItems.add(i.id));
         renderBudgets();
         if (window.lucide) lucide.createIcons();
       });
@@ -2379,6 +2464,15 @@
       });
 
       document.getElementById('budgetItemsTableBody').addEventListener('click', (e) => {
+        const catToggleBtn = e.target.closest('[data-toggle-cat]');
+        if (catToggleBtn) {
+          const cname = catToggleBtn.dataset.toggleCat;
+          if (expandedCategories.has(cname)) expandedCategories.delete(cname);
+          else expandedCategories.add(cname);
+          renderBudgets();
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
         const toggleBtn = e.target.closest('[data-toggle-expand]');
         if (toggleBtn) {
           const bid = toggleBtn.dataset.toggleExpand;
