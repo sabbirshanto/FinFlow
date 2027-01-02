@@ -1172,7 +1172,7 @@
       });
 
       // Only show categories that have matching items
-      const visibleGroups = [...groups.entries()].filter(([, items]) => items.length > 0);
+      const visibleGroups = (q.length > 0 || statusF !== 'all') ? [...groups.entries()].filter(([, items]) => items.length > 0) : [...groups.entries()];
       const container = document.getElementById('budgetItemsTableBody');
       const emptyEl = document.getElementById('budgetItemsEmpty');
 
@@ -1316,20 +1316,31 @@
             </button>
 
             ${isCatOpen ? `
-            <div class="border-t border-slate-100 dark:border-slate-800 overflow-x-auto">
-              <table class="w-full text-sm text-left">
-                <thead class="bg-slate-50/70 dark:bg-slate-800/40 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  <tr>
-                    <th class="px-4 sm:px-5 py-2.5">Item</th>
-                    <th class="px-3 py-2.5 text-center">Qty</th>
-                    <th class="px-3 py-2.5 text-right">Budget</th>
-                    <th class="px-3 py-2.5 text-right">Spent</th>
-                    <th class="px-3 py-2.5 text-right">Status</th>
-                    <th class="px-4 py-2.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-100 dark:divide-slate-800/70">${innerRowsHtml}</tbody>
-              </table>
+            <div class="border-t border-slate-100 dark:border-slate-800">
+              ${items.length > 0 ? `
+              <div class="overflow-x-auto">
+                <table class="w-full text-sm text-left">
+                  <thead class="bg-slate-50/70 dark:bg-slate-800/40 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <tr>
+                      <th class="px-4 sm:px-5 py-2.5">Item</th>
+                      <th class="px-3 py-2.5 text-center">Qty</th>
+                      <th class="px-3 py-2.5 text-right">Budget</th>
+                      <th class="px-3 py-2.5 text-right">Spent</th>
+                      <th class="px-3 py-2.5 text-right">Status</th>
+                      <th class="px-4 py-2.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100 dark:divide-slate-800/70">${innerRowsHtml}</tbody>
+                </table>
+              </div>
+              ` : `
+              <div class="px-5 py-4 text-xs text-slate-500 dark:text-slate-400">No items in this category yet.</div>
+              `}
+              <div class="px-4 sm:px-5 py-2.5 bg-slate-50/50 dark:bg-slate-800/25 border-t border-slate-100 dark:border-slate-800/80 flex justify-end">
+                <button type="button" data-add-in-cat="${escapeHtml(catName)}" class="h-7 px-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-300 text-xs font-semibold inline-flex items-center gap-1 transition">
+                  <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add item to ${escapeHtml(catName)}
+                </button>
+              </div>
             </div>
             ` : ''}
           </div>
@@ -1910,7 +1921,7 @@
     function closeTxModal() { document.getElementById('txModal').classList.add('hidden'); }
 
     // Budget Item Modal
-    function openBudgetItemModal(editItem = null) {
+    function openBudgetItemModal(editItem = null, presetCategory = null) {
       document.getElementById('biForm').reset();
       document.getElementById('biCurrencyPrefix').textContent = CURRENCIES[state.currency].symbol;
       const catSel = document.getElementById('biCategory');
@@ -1927,6 +1938,7 @@
       } else {
         document.getElementById('biModalTitle').textContent = 'Add Budget Item';
         document.getElementById('biId').value = '';
+        if (presetCategory) document.getElementById('biCategory').value = presetCategory;
       }
       document.getElementById('budgetItemModal').classList.remove('hidden');
       setTimeout(() => document.getElementById('biName').focus(), 50);
@@ -2154,6 +2166,11 @@
           category = matchedRule.category;
           if (matchedRule.budgetName) {
             budgetItem = state.budgetItems.find(bi => bi.name.toLowerCase() === matchedRule.budgetName.toLowerCase()) || null;
+          }
+          // If the category is a combined single-item category (e.g. Breakfast & Snacks or Household Supplies), link right to that item!
+          if (!budgetItem) {
+            const catItems = state.budgetItems.filter(bi => bi.category.toLowerCase() === category.toLowerCase());
+            if (catItems.length === 1) budgetItem = catItems[0];
           }
         } else {
           // Unknown item -> automatically route to Other / Others budget item
@@ -2464,6 +2481,11 @@
       });
 
       document.getElementById('budgetItemsTableBody').addEventListener('click', (e) => {
+        const addInCatBtn = e.target.closest('[data-add-in-cat]');
+        if (addInCatBtn) {
+          openBudgetItemModal(null, addInCatBtn.dataset.addInCat);
+          return;
+        }
         const catToggleBtn = e.target.closest('[data-toggle-cat]');
         if (catToggleBtn) {
           const cname = catToggleBtn.dataset.toggleCat;
