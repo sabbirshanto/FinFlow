@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<!-- This page may load files only from its own site, and talk only to Google Apps Script -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'" />
 <title>FinFlow: monthly budget and expenses</title>
 <meta name="description" content="Write down what you spend, keep a monthly budget and compare months." />
 <meta name="theme-color" content="#f2f6f5" />
@@ -136,6 +138,14 @@ button.row:hover, .row .main:hover { background: var(--field); }
 .notice .link { padding: 0 .5rem; }
 .filters { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
 .filters .wide { grid-column: 1 / -1; }
+
+/* Budgets: one pattern for every line */
+.row .main .line { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; }
+.row.head { border-top: 0; align-items: flex-start; padding-block: .75rem; }
+.row.item { padding-block: .625rem; }
+.sheet .row.item:not(label) { padding-left: 3.75rem; }
+.row.item .main .bar { max-width: none; }
+.screen#budgets { max-width: 46rem; }
 
 /* Reports */
 .pick { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: .5rem; }
@@ -288,8 +298,11 @@ code { font: inherit; white-space: nowrap; background: var(--green-soft); paddin
           <header><div><h2>Google Sheets sync</h2><p id="syncStatus">Not connected</p></div></header>
           <div class="pad col" style="gap:.75rem">
             <label><span>Apps Script web app URL</span><input id="sheetsUrl" type="url" placeholder="https://script.google.com/..." /></label>
-            <label class="check"><input type="checkbox" id="autoSync" /><span>Send changes to the Sheet automatically</span></label>
-            <div class="actions"><button class="btn" data-act="push"><svg class="icon" aria-hidden="true"><use href="#i-cloud-upload"/></svg> Send to Sheet</button><button class="btn" data-act="pull"><svg class="icon" aria-hidden="true"><use href="#i-cloud-download"/></svg> Load from Sheet</button></div>
+            <label><span>Secret key</span><input id="sheetsKey" type="password" autocomplete="off" spellcheck="false" placeholder="Make one here, then paste it into the script" /></label>
+            <div class="actions"><button class="btn" data-act="make-key">Make a key</button><button class="btn" data-act="copy-key">Copy key</button></div>
+            <label class="check"><input type="checkbox" id="autoSync" /><span>Sync automatically</span></label>
+            <div class="actions"><button class="btn primary" data-act="sync"><svg class="icon" aria-hidden="true"><use href="#i-cloud-upload"/></svg> Sync now</button></div>
+            <p class="small muted">Use the same URL and key on each device. Entries from all of them are combined.</p>
           </div>
         </div>
 
@@ -316,6 +329,7 @@ code { font: inherit; white-space: nowrap; background: var(--green-soft); paddin
             <li>Type it the way you would say it: <code>1kg tomato 80</code> or <code>১ কেজি চাল ৭০ টাকা</code>.</li>
             <li>Put commas between several things: <code>egg 150, bus 40</code>.</li>
             <li>Add a day if it was not today: <code>yesterday</code>, <code>3 days ago</code> or <code>05/01/2027</code>.</li>
+            <li>FinFlow picks the category from the item name. If it is wrong, tap the entry and change it. The same item goes there next time.</li>
             <li>Use the Add button for income, or to choose the category yourself.</li></ul></details>
           <details><summary>Start of each month</summary><ul>
             <li>Home offers last month's fixed bills. Correct the amounts and save them together.</li>
@@ -330,7 +344,11 @@ code { font: inherit; white-space: nowrap; background: var(--green-soft); paddin
           <details><summary>Keep it on your phone</summary><ul>
             <li>Android: in the Chrome menu, choose Add to Home screen.</li>
             <li>iPhone: in Safari, tap Share, then Add to Home Screen.</li>
-            <li>It opens without internet after the first visit. Entries stay on this device unless you sync or back up.</li></ul></details>
+            <li>It opens without internet after the first visit.</li></ul></details>
+          <details><summary>Who can see my entries</summary><ul>
+            <li>Entries are saved only in this browser. Other people who open the link get their own empty FinFlow.</li>
+            <li>Anyone using this unlocked phone or computer can see and change them.</li>
+            <li>Keep your secret key and backup files private.</li></ul></details>
         </div>
       </div>
     </section>
@@ -799,7 +817,12 @@ function parseQuickAdd(raw) {
     return lowerTitle.length >= 4 ? ` ${bn}`.includes(` ${lowerTitle}`) : ` ${bn} `.includes(` ${lowerTitle} `);
   });
 
-  if (budgetItem) {
+  // A category chosen by hand before for this same item wins over the keyword list
+  const chosen = Object.hasOwn(state.learned, lowerTitle.normalize('NFC')) ? state.learned[lowerTitle.normalize('NFC')] : null;
+  if (chosen && state.categories.some(c => c.name === chosen.category)) {
+    category = chosen.category;
+    budgetItem = state.budgetItems.find(bi => bi.id === chosen.budgetItemId) || null;
+  } else if (budgetItem) {
     category = budgetItem.category;
   } else {
     const tokens = lowerTitle.split(/\s+/);
@@ -849,9 +872,11 @@ let state = {
   budgetItems: getDefaultBudgetItems(), transactions: [], currency: 'BDT', darkMode: false,
   sheetsUrl: '', autoSync: false, unsynced: false, categories: BASE_EXPENSE_CATEGORIES.map(c => ({ ...c })), customCategories: [],
   lastBackup: '', backupSnooze: '', billsHidden: '',
+  sheetsKey: '', sheetsVersion: 0, sheetRev: '', syncBase: null, // syncBase: what this device and the Sheet last agreed on
+  learned: {}, // title -> { category, budgetItemId }, from categories you chose yourself
   activeMonth: getCurrentMonth(),
 };
-const SAVED_KEYS = ['budgetItems', 'transactions', 'currency', 'darkMode', 'sheetsUrl', 'autoSync', 'unsynced', 'categories', 'customCategories', 'lastBackup', 'backupSnooze', 'billsHidden'];
+const SAVED_KEYS = ['budgetItems', 'transactions', 'currency', 'darkMode', 'sheetsUrl', 'autoSync', 'unsynced', 'categories', 'customCategories', 'lastBackup', 'backupSnooze', 'billsHidden', 'learned', 'sheetsKey', 'sheetsVersion', 'sheetRev', 'syncBase'];
 let screen = 'home', editAmounts = false, showUnused = false, budgetFilter = 'all', entryLimit = 200;
 let changeCounter = 0, syncTimer = null, syncNote = '';
 
@@ -861,8 +886,11 @@ function loadState() {
   if (!parsed) return;
   ['budgetItems', 'transactions', 'customCategories'].forEach(k => { if (Array.isArray(parsed[k])) state[k] = parsed[k]; });
   ['darkMode', 'autoSync', 'unsynced'].forEach(k => { if (typeof parsed[k] === 'boolean') state[k] = parsed[k]; });
-  ['sheetsUrl', 'lastBackup', 'backupSnooze', 'billsHidden'].forEach(k => { if (typeof parsed[k] === 'string') state[k] = parsed[k]; });
+  ['sheetsUrl', 'sheetsKey', 'sheetRev', 'lastBackup', 'backupSnooze', 'billsHidden'].forEach(k => { if (typeof parsed[k] === 'string') state[k] = parsed[k]; });
   if (CURRENCIES[parsed.currency]) state.currency = parsed.currency;
+  state.sheetsVersion = Number(parsed.sheetsVersion) || 0;
+  if (parsed.syncBase && parsed.syncBase.tx && parsed.syncBase.items) state.syncBase = parsed.syncBase;
+  if (parsed.learned && typeof parsed.learned === 'object' && !Array.isArray(parsed.learned)) state.learned = parsed.learned;
   if (Array.isArray(parsed.categories) && parsed.categories.length > 0) state.categories = parsed.categories;
   else {
     const known = new Set(state.categories.map(c => c.name.toLowerCase()));
@@ -889,7 +917,7 @@ function saveState() {
   persistLocal();
   if (state.autoSync && state.sheetsUrl) {
     clearTimeout(syncTimer);
-    syncTimer = setTimeout(() => pushToSheets(true), 900);
+    syncTimer = setTimeout(() => syncSheets(true), 900);
   }
 }
 
@@ -1096,6 +1124,19 @@ function leftText(spent, budget) {
   return `<span class="amt num">${first}${note}</span>`;
 }
 
+// Every line on Budgets reads the same way: name, "spent of budget", and what is left on the right
+function budgetRow({ name, spent, budget, act = '', id = '', dataCat = '', cat = '', head = false, fixed = false }) {
+  const left = budget - spent, past = isMonthOver(state.activeMonth);
+  const status = budget === 0 ? '<span class="muted">No budget</span>'
+    : left < 0 ? `<b class="over">${formatMoney(-left)} over</b>`
+    : left === 0 ? '<span class="muted">All used</span>'
+    : `<b class="good">${formatMoney(left)} ${past ? 'saved' : 'left'}</b>`;
+  const tag = act ? 'button' : 'div';
+  return `<${tag} class="row ${head ? 'head' : 'item'}" ${act ? `data-act="${act}" data-id="${escapeHtml(id)}" data-cat="${escapeHtml(dataCat)}"` : ''}>${head ? dot(cat) : ''}
+    <span class="main"><span class="line">${head ? `<h3>${escapeHtml(name)}</h3>` : `<span>${escapeHtml(name)}</span>`}<span class="num">${status}</span></span>
+    <span class="sub">${formatMoney(spent)} spent${budget > 0 ? ` of ${formatMoney(budget)}` : ''}</span>${!head && budget > 0 ? bar(spent, budget, fixed) : ''}</span></${tag}>`;
+}
+
 function renderBudgets() {
   const ym = state.activeMonth, total = getTotalMonthlyBudget(ym), spent = getMonthTotal(ym), left = total - spent;
   const groups = new Map(state.categories.map(c => [c.name, { items: [], loose: [] }]));
@@ -1111,17 +1152,21 @@ function renderBudgets() {
     const loose = budgetFilter === 'all' && !editAmounts ? g.loose : [];
     if (!rows.length && !loose.length && (budgetFilter !== 'all' || (editAmounts && g.loose.length))) return '';
     const catSpent = g.items.reduce((s, r) => s + r.spent, 0) + sum(g.loose), catBudget = g.items.reduce((s, r) => s + r.budget, 0);
-    return `<div class="sheet"><div class="group">${dot(name)}<h3>${escapeHtml(name)}</h3><span class="small num">${formatMoney(catSpent)}<span class="muted"> of ${formatMoney(catBudget)}</span></span>
-      <button class="iconbtn" data-act="new-item" data-cat="${escapeHtml(name)}" aria-label="Add budget item to ${escapeHtml(name)}" title="Add budget item">${icon('plus')}</button></div>
+    const plainName = s => s.trim().toLowerCase().replace(/s$/, '');
+    // "Family" holding only an item called "Family" would say the same thing twice
+    const single = !editAmounts && g.items.length === 1 && rows.length === 1 && !g.loose.length && plainName(g.items[0].item.name) === plainName(name);
+    if (single) return `<div class="sheet">${budgetRow({ name, spent: catSpent, budget: catBudget, act: 'edit-item', id: g.items[0].item.id, cat: name, head: true })}</div>`;
+    if (!g.items.length && loose.length) return `<div class="sheet">${budgetRow({ name, spent: catSpent, budget: 0, act: 'open-cat', dataCat: name, cat: name, head: true })}</div>`;
+    return `<div class="sheet">${budgetRow({ name, spent: catSpent, budget: catBudget, cat: name, head: true })}
       ${rows.map(r => editAmounts
-        ? `<label class="row"><span class="main"><b>${escapeHtml(r.item.name)}</b><span class="sub">Spent ${formatMoney(r.spent)}</span></span><input class="amount num" type="number" inputmode="decimal" min="0" step="0.01" value="${r.budget || ''}" placeholder="0" data-budget="${escapeHtml(r.item.id)}" aria-label="Budget for ${escapeHtml(r.item.name)}" /></label>`
-        : `<button class="row" data-act="edit-item" data-id="${escapeHtml(r.item.id)}"><span class="main"><b>${escapeHtml(r.item.name)}</b>${[r.item.quantity, isFixed(r.item) ? 'Fixed bill' : ''].some(Boolean) ? `<span class="sub">${escapeHtml([r.item.quantity, isFixed(r.item) ? 'Fixed bill' : ''].filter(Boolean).join(', '))}</span>` : ''}${r.budget > 0 ? bar(r.spent, r.budget, isFixed(r.item)) : ''}</span>${leftText(r.spent, r.budget)}</button>`).join('')}
-      ${loose.length ? `<button class="row" data-act="open-cat" data-cat="${escapeHtml(name)}"><span class="main"><b>Other spending here</b><span class="sub">${plural(loose.length, 'entry', 'entries')} without a budget item</span></span><span class="amt num">${formatMoney(sum(loose))}</span></button>` : ''}
-      ${!g.items.length && !g.loose.length ? '<p class="empty">No budget items yet.</p>' : ''}</div>`;
+        ? `<label class="row item"><span class="main"><b>${escapeHtml(r.item.name)}</b><span class="sub">${formatMoney(r.spent)} spent</span></span><input class="amount num" type="number" inputmode="decimal" min="0" step="0.01" value="${r.budget || ''}" placeholder="0" data-budget="${escapeHtml(r.item.id)}" aria-label="Budget for ${escapeHtml(r.item.name)}" /></label>`
+        : budgetRow({ name: r.item.name, spent: r.spent, budget: r.budget, act: 'edit-item', id: r.item.id, fixed: isFixed(r.item) })).join('')}
+      ${loose.length ? budgetRow({ name: 'Everything else', spent: sum(loose), budget: 0, act: 'open-cat', dataCat: name }) : ''}
+      ${!g.items.length && !g.loose.length ? `<button class="row item" data-act="new-item" data-cat="${escapeHtml(name)}"><span class="main"><b class="good">Add an item</b></span></button>` : ''}</div>`;
   }).join('');
 
   $('budgets').innerHTML = `
-    <div class="sheet"><header><div><h2>${formatMonthLabel(ym)} budget</h2><p>${editAmounts ? 'New amounts apply from this month onward. Earlier months do not change.' : 'Tap an item to see its entries or change it.'}</p></div></header>
+    <div class="sheet"><header><div><h2>${formatMonthLabel(ym)} budget</h2><p>${editAmounts ? 'New amounts apply from this month onward. Earlier months do not change.' : 'Each line shows what you spent, out of its budget. Tap an item to open it.'}</p></div></header>
       <div class="pad"><p class="month-total num">${formatMoney(total)}</p><p id="budgetLeft">${formatMoney(spent)} spent, <b class="${left < 0 ? 'over' : 'good'}">${formatMoney(Math.abs(left))} ${left < 0 ? 'over' : isMonthOver(ym) ? 'saved' : 'left'}</b></p>${bar(spent, total)}
       <div class="actions" style="margin-top:1rem"><button class="btn ${editAmounts ? 'primary' : ''}" data-act="edit-amounts">${editAmounts ? 'Done' : `${icon('pencil')} Edit amounts`}</button><button class="btn" data-act="new-item">${icon('plus')} New item</button>
       ${editAmounts ? '' : `<select id="budgetFilter" aria-label="Show items" style="width:auto"><option value="all">All items</option><option value="over">Over budget</option><option value="near">80% or more used</option><option value="unused">Nothing spent yet</option></select>`}</div></div></div>
@@ -1250,30 +1295,12 @@ function renderSettings() {
   $('darkMode').checked = state.darkMode;
   $('sheetsUrl').value = state.sheetsUrl;
   $('autoSync').checked = state.autoSync;
+  $('sheetsKey').value = state.sheetsKey;
   const d = daysSince(state.lastBackup);
   $('backupStatus').textContent = `${plural(state.transactions.length, 'entry', 'entries')} on this device. ${state.lastBackup ? `Last backup ${d <= 0 ? 'today' : plural(d, 'day', 'days') + ' ago'}.` : 'No backup yet.'}`;
   $('syncStatus').textContent = syncNote || (state.sheetsUrl ? (state.unsynced ? 'Some changes are not in the Sheet yet' : 'Connected') : 'Not connected');
 }
 function setSyncNote(text) { syncNote = text; if (screen === 'settings') $('syncStatus').textContent = text; }
-
-async function pushToSheets(silent = false) {
-  if (!state.sheetsUrl) { toast('Paste your Apps Script URL first'); return; }
-  setSyncNote('Sending…');
-  const version = changeCounter;
-  try {
-    const res = await fetch(state.sheetsUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({
-      action: 'sync_all', currency: state.currency, budgetItems: state.budgetItems, transactions: state.transactions, categories: state.categories, updatedAt: new Date().toISOString() }) });
-    if (!res.ok) throw new Error(res.status);
-    const data = await res.json();
-    if (data && data.ok === false) throw new Error(data.error);
-    if (version === changeCounter) { state.unsynced = false; persistLocal(); }
-    setSyncNote(`Sent at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
-    if (!silent) toast('Sent to Google Sheet');
-  } catch (e) {
-    setSyncNote('Could not send. Check the URL and your internet.');
-    if (!silent) toast('Could not send to Google Sheet');
-  }
-}
 
 // The Sheet may not return month history or the fixed-bill mark, so keep what this device knows
 function mergeItems(incoming) {
@@ -1292,35 +1319,135 @@ function mergeItems(incoming) {
   });
 }
 
-async function pullFromSheets(silent = false) {
-  if (!state.sheetsUrl) { toast('Paste your Apps Script URL first'); return; }
-  setSyncNote('Loading…');
-  try {
-    const res = await fetch(`${state.sheetsUrl}${state.sheetsUrl.includes('?') ? '&' : '?'}action=pull`);
-    if (!res.ok) throw new Error(res.status);
-    const data = await res.json();
-    if (!data || data.ok === false) throw new Error('bad reply');
-    const apply = () => {
-      clearTimeout(syncTimer);
-      if (Array.isArray(data.budgetItems)) state.budgetItems = mergeItems(data.budgetItems);
-      if (Array.isArray(data.transactions)) state.transactions = data.transactions;
-      if (CURRENCIES[data.currency]) state.currency = data.currency;
-      if (Array.isArray(data.categories) && data.categories.length) { state.categories = data.categories; syncCategoryList(); }
-      state.unsynced = false;
-      persistLocal();
-      setSyncNote(`Loaded at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
-      render();
-      if (!silent) toast('Loaded from Google Sheet');
-    };
-    const sheetEmpty = Array.isArray(data.transactions) && !data.transactions.length && state.transactions.length > 0;
-    if (!state.unsynced && !sheetEmpty) { apply(); return; }
-    setSyncNote('This device and the Sheet are different');
-    askConfirm('Replace what is on this device?', sheetEmpty ? 'The Google Sheet has no entries, but this device does. Loading it erases the entries here.' : 'This device has changes that never reached the Google Sheet. Loading the Sheet erases them.', 'Load the Sheet', apply);
-  } catch (e) {
-    setSyncNote('Could not load. Check the URL and your internet.');
-    if (!silent) toast('Could not load from Google Sheet');
-  }
+/* Combining this device with the Sheet.
+   For each entry, compare both sides with what they last agreed on (syncBase):
+   a change on one side wins, a deletion on one side is kept, and if both changed it, this device wins. */
+function hash(text) {
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
+const txSig = t => hash(JSON.stringify([t.date || '', t.type, t.title || '', t.category || '', t.quantity || '', t.budgetItemId || '', Number(t.amount || 0), t.notes || '']));
+const itemSig = i => hash(JSON.stringify([i.name || '', i.category || '', i.quantity || '', Number(i.monthlyBudget || 0), i.notes || '', isFixed(i), i.budgetHistory || []]));
+const catSig = list => hash(JSON.stringify(list.map(c => [c.name, c.color || '', c.icon || ''])));
+const sigs = (list, sig) => Object.fromEntries(list.map(x => [x.id, sig(x)]));
+const signature = d => ({ tx: sigs(d.transactions, txSig), items: sigs(d.budgetItems, itemSig), cats: catSig(d.categories), currency: d.currency });
+const sameSigs = (a, b) => { const k = Object.keys(a); return k.length === Object.keys(b).length && k.every(x => a[x] === b[x]); };
+
+function combine(local, remote, base, sig) {
+  const there = new Map(remote.map(x => [x.id, x])), here = new Set(local.map(x => x.id)), out = [];
+  local.forEach(x => {
+    const changed = sig(x) !== base[x.id], other = there.get(x.id);
+    if (other) out.push(changed ? x : other);
+    else if (changed) out.push(x);
+  });
+  remote.forEach(x => { if (!here.has(x.id) && sig(x) !== base[x.id]) out.push(x); });
+  return out;
+}
+
+function takeFromSheet(data) {
+  const remote = {
+    transactions: Array.isArray(data.transactions) ? data.transactions : [],
+    budgetItems: mergeItems(Array.isArray(data.budgetItems) ? data.budgetItems : []),
+    categories: Array.isArray(data.categories) && data.categories.length ? data.categories : null,
+    currency: CURRENCIES[data.currency] ? data.currency : state.currency,
+  };
+  let base = state.syncBase;
+  if (!base) {
+    // First sync on this device. Untouched starting items give way to the Sheet; everything else here is kept.
+    const start = { transactions: [], budgetItems: getDefaultBudgetItems(), categories: BASE_EXPENSE_CATEGORIES, currency: 'BDT' };
+    base = signature(!state.unsynced && remote.transactions.length ? state : start);
+  }
+  const before = signature(state);
+  state.transactions = combine(state.transactions, remote.transactions, base.tx, txSig);
+  if (remote.budgetItems.length) state.budgetItems = combine(state.budgetItems, remote.budgetItems, base.items, itemSig);
+  if (remote.categories && catSig(state.categories) === base.cats) { state.categories = remote.categories; syncCategoryList(); }
+  if (state.currency === base.currency) state.currency = remote.currency;
+  const learnedBefore = JSON.stringify(state.learned);
+  state.learned = { ...(data.learned || {}), ...state.learned };
+  const after = signature(state), sheet = signature({ ...remote, categories: remote.categories || [] });
+  const sameAs = (x, y) => sameSigs(x.tx, y.tx) && sameSigs(x.items, y.items) && x.cats === y.cats && x.currency === y.currency;
+  // Agreed point: what the Sheet holds now
+  state.syncBase = { ...sheet, cats: remote.categories ? sheet.cats : base.cats };
+  state.sheetRev = data.rev || '';
+  state.unsynced = !sameAs(after, sheet) || JSON.stringify(data.learned || {}) !== JSON.stringify(state.learned);
+  persistLocal();
+  return !sameAs(before, after) || learnedBefore !== JSON.stringify(state.learned);
+}
+
+async function callSheet(body) {
+  const res = body
+    ? await fetch(state.sheetsUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+    : await fetch(`${state.sheetsUrl}${state.sheetsUrl.includes('?') ? '&' : '?'}action=pull`);
+  if (!res.ok) throw new Error('reply');
+  try { return await res.json(); } catch (e) { throw new Error('reply'); }
+}
+
+let syncing = false, syncAgain = false, lastSync = 0;
+async function syncSheets(silent = false, force = false) {
+  if (!state.sheetsUrl) { if (!silent) toast('Paste your Apps Script URL first'); return; }
+  if (syncing) { syncAgain = true; return; }
+  clearTimeout(syncTimer);
+  syncing = true;
+  setSyncNote('Syncing…');
+  let problem = '', redraw = false;
+  try {
+    // The first, harmless request tells the old script from the new one. The old one must never get a "pull" by POST: it would save an empty list.
+    let data = null;
+    if (state.sheetsVersion < 2) {
+      data = await callSheet();
+      if (!data || !data.ok) throw new Error('reply');
+      state.sheetsVersion = data.version >= 2 ? 2 : 1;
+    }
+    const modern = state.sheetsVersion >= 2;
+    if (modern) data = await callSheet({ action: 'pull', key: state.sheetsKey });
+    for (let round = 0; round < 4; round++) {
+      if (data.error === 'key') throw new Error('key');
+      if (data.error && data.error !== 'changed') throw new Error('reply');
+      const emptied = !(data.transactions || []).length && state.transactions.length > 0 && state.syncBase && Object.keys(state.syncBase.tx).length > 0;
+      if (emptied && !force) throw new Error('empty');
+      if (emptied) state.syncBase = { ...state.syncBase, tx: {} };
+      if (takeFromSheet(data)) redraw = true;
+      if (!state.unsynced) break;
+      const version = changeCounter, sent = signature(state);
+      const payload = { currency: state.currency, budgetItems: state.budgetItems, transactions: state.transactions, categories: state.categories, learned: state.learned, updatedAt: new Date().toISOString() };
+      const answer = await callSheet(modern ? { action: 'push', key: state.sheetsKey, baseRev: state.sheetRev, ...payload } : { action: 'sync_all', ...payload });
+      if (answer && answer.error === 'changed') { data = answer; continue; }
+      if (answer && answer.error === 'key') throw new Error('key');
+      if (!answer || answer.ok === false) throw new Error('reply');
+      state.syncBase = sent;
+      state.sheetRev = answer.rev || '';
+      if (version === changeCounter) state.unsynced = false; else syncAgain = true;
+      persistLocal();
+      break;
+    }
+    if (state.unsynced && !syncAgain) syncAgain = true;
+  } catch (e) { problem = e.message; }
+  syncing = false;
+  lastSync = Date.now();
+  if (redraw && !(document.activeElement && document.activeElement.dataset.budget)) render();
+  if (problem === 'empty') {
+    setSyncNote('The Sheet has no entries, but this device does. Tap Sync now.');
+    if (!silent) askConfirm('The Google Sheet is empty', `This device still has ${plural(state.transactions.length, 'entry', 'entries')}. Send them to the Sheet?`, 'Send entries', () => syncSheets(false, true));
+    return;
+  }
+  if (problem) {
+    const text = problem === 'key' ? 'The secret key does not match the one in your script.'
+      : navigator.onLine === false ? 'No internet. FinFlow will sync when it is back.'
+      : problem === 'reply' ? 'The Sheet script gave an error. Check that it is deployed.' : 'Could not reach the Sheet. Check the URL and your internet.';
+    setSyncNote(text);
+    syncAgain = false;
+    if (!silent) toast(text);
+    return;
+  }
+  setSyncNote(`Synced at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${state.sheetsVersion < 2 ? '. Your Sheet script is the old one, without a key.' : ''}`);
+  if (screen === 'settings') renderSettings();
+  if (syncAgain) { syncAgain = false; if (state.autoSync || !silent) syncTimer = setTimeout(() => syncSheets(true), 1200); return; }
+  if (!silent) toast('Synced with Google Sheet');
+}
+const autoSyncNow = () => { if (state.autoSync && state.sheetsUrl && navigator.onLine !== false && (state.unsynced || Date.now() - lastSync > 30000)) syncSheets(true); };
 
 /* ---------- Quick add ---------- */
 function updateQuickHint() {
@@ -1400,6 +1527,7 @@ function submitEntry(again) {
   if (problem) { $('eError').textContent = problem[0]; $('eError').hidden = false; $(problem[1]).focus(); return; }
   const expense = entry.type === 'expense';
   const record = { id: entry.id || newId('tx'), type: entry.type, title, category: $('eCat').value, amount, date, quantity: expense ? $('eQty').value.trim() : '', notes: $('eNotes').value.trim(), budgetItemId: expense ? $('eItem').value : '' };
+  if (expense && entry.chosen) state.learned[title.toLowerCase().normalize('NFC')] = { category: record.category, budgetItemId: record.budgetItemId };
   const idx = state.transactions.findIndex(t => t.id === record.id);
   if (idx >= 0) state.transactions[idx] = record; else state.transactions.push(record);
   state.activeMonth = date.slice(0, 7);
@@ -1504,6 +1632,7 @@ function changeCategory(i, input, isColor) {
   else {
     if (!value || state.categories.some((c, n) => n !== i && c.name.toLowerCase() === value.toLowerCase())) { input.value = cat.name; toast(value ? 'That category already exists' : 'A category needs a name'); return; }
     [...state.budgetItems, ...state.transactions.filter(t => t.type === 'expense')].forEach(x => { if (x.category === cat.name) x.category = value; });
+    Object.values(state.learned).forEach(x => { if (x.category === cat.name) x.category = value; });
     cat.name = value;
   }
   syncCategoryList(); saveState(); render();
@@ -1515,6 +1644,7 @@ function deleteCategory(i) {
   const target = (state.categories.find((c, n) => n !== i && c.name.toLowerCase() === 'other') || state.categories.find((c, n) => n !== i)).name;
   askConfirm(`Delete ${cat.name}?`, `Its budget items and entries move to ${target}.`, 'Delete category', () => {
     [...state.budgetItems, ...state.transactions.filter(t => t.type === 'expense')].forEach(x => { if (x.category === cat.name) x.category = target; });
+    Object.values(state.learned).forEach(x => { if (x.category === cat.name) x.category = target; });
     state.categories.splice(i, 1);
     syncCategoryList(); saveState(); renderCategories(); render();
   });
@@ -1522,8 +1652,8 @@ function deleteCategory(i) {
 
 /* ---------- Backup, restore, CSV ---------- */
 function backup() {
-  const { budgetItems, transactions, currency, categories } = state;
-  downloadFile(`finflow-backup-${getLocalDateStr(0)}.json`, JSON.stringify({ budgetItems, transactions, currency, categories }, null, 2), 'application/json');
+  const { budgetItems, transactions, currency, categories, learned } = state;
+  downloadFile(`finflow-backup-${getLocalDateStr(0)}.json`, JSON.stringify({ budgetItems, transactions, currency, categories, learned }, null, 2), 'application/json');
   state.lastBackup = getLocalDateStr(0);
   persistLocal(); render();
   toast('Backup downloaded');
@@ -1545,6 +1675,7 @@ function restoreBackup(text) {
     if (Array.isArray(data.transactions)) state.transactions = data.transactions;
     if (CURRENCIES[data.currency]) state.currency = data.currency;
     if (Array.isArray(data.categories) && data.categories.length) { state.categories = data.categories; syncCategoryList(); }
+    if (data.learned && typeof data.learned === 'object') state.learned = data.learned;
     saveState(); render(); toast('Backup restored');
   };
   if (!state.transactions.length) { apply(); return; }
@@ -1622,8 +1753,16 @@ const ACTIONS = {
   backup,
   'snooze-backup': () => { state.backupSnooze = getLocalDateStr(0); persistLocal(); render(); },
   'export-csv': exportCsv,
-  push: () => pushToSheets(),
-  pull: () => pullFromSheets(),
+  sync: () => syncSheets(),
+  'make-key': () => {
+    const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+    const make = () => {
+      state.sheetsKey = [...crypto.getRandomValues(new Uint8Array(32))].map(n => letters[n % letters.length]).join('');
+      syncNote = ''; persistLocal(); renderSettings(); copyKey('New key copied. Paste it into your script.');
+    };
+    if (state.sheetsKey) askConfirm('Make a new key?', 'Sync stops until you put the new key in your script and on your other devices.', 'Make new key', make); else make();
+  },
+  'copy-key': () => state.sheetsKey ? copyKey('Key copied') : toast('Make a key first'),
   categories: () => { renderCategories(); $('catDialog').showModal(); },
   'delete-cat': el => deleteCategory(Number(el.dataset.i)),
   'clear-entries': () => askConfirm('Delete all entries?', `This deletes ${plural(state.transactions.length, 'entry', 'entries')} from every month. Budget items stay.`, 'Delete all entries', () => {
@@ -1640,6 +1779,11 @@ const ACTIONS = {
   'confirm-no': () => $('confirmDialog').close(),
   'confirm-yes': () => { const fn = confirmFn; $('confirmDialog').close(); if (fn) fn(); },
 };
+
+function copyKey(message) {
+  const failed = () => { $('sheetsKey').type = 'text'; $('sheetsKey').select(); toast('Copy the key from the box'); };
+  if (navigator.clipboard) navigator.clipboard.writeText(state.sheetsKey).then(() => toast(message), failed); else failed();
+}
 
 function route() {
   const name = location.hash.slice(1);
@@ -1677,9 +1821,14 @@ document.addEventListener('DOMContentLoaded', () => {
   $('quickInput').addEventListener('input', updateQuickHint);
   ['fSearch', 'fScope', 'fType', 'fCat', 'fSort'].forEach(id => $(id).addEventListener('input', () => { entryLimit = 200; renderEntries(); }));
   $('eTitle').addEventListener('input', suggestFromTitle);
-  $('eCat').addEventListener('change', () => { entry.touched = true; });
+  $('eCat').addEventListener('change', () => {
+    entry.touched = entry.chosen = true;
+    // A budget item from another category no longer fits
+    const item = state.budgetItems.find(i => i.id === $('eItem').value);
+    if (item && item.category !== $('eCat').value) $('eItem').value = '';
+  });
   $('eItem').addEventListener('change', () => {
-    entry.touched = true;
+    entry.touched = entry.chosen = true;
     const item = state.budgetItems.find(i => i.id === $('eItem').value);
     if (!item) return;
     $('eCat').value = item.category;
@@ -1702,8 +1851,11 @@ document.addEventListener('DOMContentLoaded', () => {
   $('cmpB').addEventListener('change', e => { compare.b = e.target.value; renderReports(); });
   $('currency').addEventListener('change', e => { state.currency = e.target.value; saveState(); render(); });
   $('darkMode').addEventListener('change', e => { state.darkMode = e.target.checked; persistLocal(); render(); });
-  $('sheetsUrl').addEventListener('change', e => { state.sheetsUrl = e.target.value.trim(); syncNote = ''; persistLocal(); renderSettings(); });
-  $('autoSync').addEventListener('change', e => { state.autoSync = e.target.checked; persistLocal(); });
+  $('sheetsUrl').addEventListener('change', e => { state.sheetsUrl = e.target.value.trim(); state.sheetsVersion = 0; state.sheetRev = ''; state.syncBase = null; syncNote = ''; persistLocal(); renderSettings(); });
+  $('autoSync').addEventListener('change', e => { state.autoSync = e.target.checked; persistLocal(); if (state.autoSync && state.sheetsUrl) syncSheets(); });
+  $('sheetsKey').addEventListener('change', e => { state.sheetsKey = e.target.value.trim(); syncNote = ''; persistLocal(); });
+  window.addEventListener('online', autoSyncNow);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) autoSyncNow(); });
   $('restoreFile').addEventListener('change', e => readFile(e.target, restoreBackup));
   $('csvFile').addEventListener('change', e => readFile(e.target, importCsv));
   window.addEventListener('hashchange', route);
@@ -1720,7 +1872,7 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('storage', e => { if (e.key === STORAGE_KEY && e.newValue && !document.querySelector('dialog[open]')) { loadState(); render(); } });
 
   route();
-  if (state.autoSync && state.sheetsUrl && navigator.onLine !== false) pullFromSheets(true);
+  autoSyncNow();
   if (navigator.storage && navigator.storage.persist && state.transactions.length) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 });
